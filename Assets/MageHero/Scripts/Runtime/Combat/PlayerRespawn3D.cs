@@ -53,6 +53,7 @@ namespace MageHero
         /// Revive al mago donde cayó, con la vida llena y unos segundos de invulnerabilidad.
         public void ReviveHere()
         {
+            PlayerStatus.Clear();
             Vector3 pos = transform.position;
             Quaternion rot = transform.rotation;
 

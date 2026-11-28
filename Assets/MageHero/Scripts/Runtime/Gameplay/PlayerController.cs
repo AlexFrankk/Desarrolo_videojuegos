@@ -69,6 +69,9 @@ namespace MageHero
         {
             Vector2 input = Vector2.ClampMagnitude(move.ReadValue<Vector2>(), 1f);
             float speed = input.sqrMagnitude < 0.01f ? 0f : (runAction.IsPressed() ? runSpeed : walkSpeed) * Mathf.Max(0.4f, input.magnitude);
+            speed *= PlayerStatus.SpeedMultiplier;          // ventisca (lento) o pilar de hielo (congelado = 0)
+            bool frozen = PlayerStatus.Frozen;
+            if (frozen) planarVelocity = Vector3.zero;
 
             Vector3 wish = CameraRelative(input);
             if (sensor != null && sensor.IsGrounded) wish = Vector3.ProjectOnPlane(wish, sensor.Normal).normalized;
@@ -81,7 +84,7 @@ namespace MageHero
             // No saltar con un panel abierto (quiz, pista) o durante la cinemática del puente.
             var ui = UIManager.Instance;
             bool uiBlocks = (ui != null && (ui.IsModalOpen || ui.InCinematic)) || GameOverScreen.IsOpen || PauseMenu.IsOpen;
-            if (jumpAction.WasPressedThisFrame() && !uiBlocks) lastJumpPressTime = Time.time;
+            if (jumpAction.WasPressedThisFrame() && !uiBlocks && !frozen) lastJumpPressTime = Time.time;
 
             bool onSteepSlope = sensor != null && sensor.IsGrounded && sensor.SlopeAngle > cc.slopeLimit;
             if (!jumping && !onSteepSlope

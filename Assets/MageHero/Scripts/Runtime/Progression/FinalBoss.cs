@@ -4,7 +4,7 @@ namespace MageHero
 {
     /// Jefe final de cada nivel, al final del camino iluminado (BossPath):
     ///  - Nivel 1 Otoño:     Gólem de piedra que lanza rocas (GolemBoss).
-    ///  - Nivel 2 Desierto:  Azhar, el Simún: wyvern de arena con fuego y coletazo (DragonBoss).
+    ///  - Nivel 2 Desierto:  Azhar, el Simún: dragón de arena que camina, fuego, coletazo y embestida (DragonBoss).
     ///  - Nivel 3 Primavera: Hidrakhan: dragón de dos cabezas, hielo y fuego (DragonBoss).
     ///  - Otros niveles:     enemigo numérico gigante (versión anterior).
     /// Duerme hasta que el mago se acerca. Al morir completa el nivel y desbloquea el siguiente (LevelProgress).
@@ -54,6 +54,9 @@ namespace MageHero
         }
 
         // ------------------------------------------------------------------ gólem y dragones (modelos por código)
+        // Escala de los dragones (antes 1.15 y 1.3): más pequeños para pasar entre rocas y árboles sin atascarse.
+        const float AzharSize = 0.95f, HidrakhanSize = 1.05f;
+
         static FinalBoss SpawnCustom(Vector3 position, Kind kind, string name)
         {
             if (RuntimeMaterials.Ground(position, out var g)) position = g;
@@ -77,19 +80,23 @@ namespace MageHero
                 case Kind.Azhar:
                 {
                     var d = DragonBoss.Build(go, AzharSpec());
-                    d.fireballDamage = 14f; d.cooldown = 3.0f; d.fireballsPerVolley = 3; d.spreadDegrees = 11f;
-                    d.landsInPhase2 = true; d.tailDamage = 20f; d.roarPitch = 1.1f;
+                    d.fireballDamage = 14f; d.cooldown = 3.6f; d.fireballsPerVolley = 3; d.spreadDegrees = 11f;
+                    d.canFly = false; d.chargesInPhase2 = true; d.tailDamage = 20f; d.rushDamage = 22f; d.roarPitch = 1.1f;
+                    d.skills = DragonBoss.Skills.Azhar;
                     boss.maxHealth = 600f; boss.moveSpeed = 2.4f; boss.wakeRadius = 18f;
-                    col.direction = 2; col.radius = 1.3f * 1.15f; col.height = 4.6f * 1.15f; col.center = Vector3.up * DragonBoss.HoverHeight;
+                    // Cápsula ajustada al torso (sin cola ni alas) para que no se enganche con rocas y paredes.
+                    col.direction = 2; col.radius = 1.1f * AzharSize; col.height = 4.2f * AzharSize; col.center = Vector3.up * 1.2f;
                     break;
                 }
                 default: // Hidrakhan
                 {
                     var d = DragonBoss.Build(go, HidrakhanSpec());
-                    d.fireballDamage = 16f; d.iceDamage = 10f; d.cooldown = 2.4f; d.fireballsPerVolley = 3; d.shardsPerVolley = 5; d.spreadDegrees = 12f;
+                    // Ritmo más pausado (antes 2,4 s y 5 esquirlas): se puede esquivar y contraatacar.
+                    d.fireballDamage = 16f; d.iceDamage = 10f; d.cooldown = 3.4f; d.fireballsPerVolley = 3; d.shardsPerVolley = 4; d.spreadDegrees = 12f;
                     d.headsTogetherLowHp = true; d.roarPitch = 0.85f;
+                    d.skills = DragonBoss.Skills.Hidrakhan;
                     boss.maxHealth = 750f; boss.moveSpeed = 2.5f; boss.wakeRadius = 18f;
-                    col.direction = 2; col.radius = 1.3f * 1.3f; col.height = 4.6f * 1.3f; col.center = Vector3.up * DragonBoss.HoverHeight;
+                    col.direction = 2; col.radius = 1.1f * HidrakhanSize; col.height = 4.4f * HidrakhanSize; col.center = Vector3.up * DragonBoss.HoverHeight;
                     break;
                 }
             }
@@ -103,13 +110,13 @@ namespace MageHero
         }
 
         // ------------------------------------------------------------------ diseños de los dragones
-        /// Azhar, el Simún: wyvern del desierto (alas = patas delanteras). Ocre y óxido, vientre color hueso,
-        /// membrana de arena clara, púas oscuras y maza con púas en la cola.
+        /// Azhar, el Simún: dragón del desierto sobre 4 patas con las alas en el lomo. Ocre y óxido, vientre color
+        /// hueso, membrana de arena clara, púas oscuras, maza con púas en la cola y rostro anguloso.
         static DragonSpec AzharSpec() => new DragonSpec
         {
             body = new Color(0.74f, 0.47f, 0.25f), dark = new Color(0.42f, 0.22f, 0.13f), belly = new Color(0.92f, 0.8f, 0.6f),
             membrane = new Color(0.9f, 0.74f, 0.52f), spike = new Color(0.24f, 0.15f, 0.12f), bone = new Color(0.93f, 0.87f, 0.74f),
-            wyvern = true, tailClub = true, wingSpikes = true, size = 1.15f,
+            wyvern = false, tailClub = true, wingSpikes = true, size = AzharSize,
             heads = new[]
             {
                 new DragonHeadSpec
@@ -117,6 +124,7 @@ namespace MageHero
                     skin = new Color(0.72f, 0.45f, 0.24f), dark = new Color(0.36f, 0.2f, 0.13f), crest = new Color(0.24f, 0.15f, 0.12f),
                     horn = new Color(0.9f, 0.84f, 0.7f), eye = new Color(1f, 0.78f, 0.22f),
                     breathCore = new Color(1f, 0.9f, 0.5f), breathGlow = new Color(1f, 0.5f, 0.12f),
+                    angular = true,
                 },
             },
         };
@@ -127,7 +135,7 @@ namespace MageHero
         {
             body = new Color(0.2f, 0.24f, 0.3f), dark = new Color(0.1f, 0.11f, 0.15f), belly = new Color(0.42f, 0.46f, 0.53f),
             membrane = new Color(0.34f, 0.38f, 0.52f), spike = new Color(0.12f, 0.13f, 0.17f), bone = new Color(0.78f, 0.78f, 0.82f),
-            wyvern = false, tailClub = false, wingSpikes = false, size = 1.3f,
+            wyvern = false, tailClub = false, wingSpikes = false, size = HidrakhanSize,
             heads = new[]
             {
                 new DragonHeadSpec

@@ -30,6 +30,7 @@ namespace MageHero
             var pl = PlayerLevel.Instance;
             PlayerPrefs.SetInt(P + "Level", pl != null ? pl.Level : 1);
             PlayerPrefs.SetInt(P + "Kills", pl != null ? pl.KillProgress : 0);
+            PlayerPrefs.SetFloat(P + "Bonus", pl != null ? pl.BonusHealth : 0f);
             PlayerPrefs.SetString(P + "Time", DateTime.Now.ToString("dd/MM HH:mm"));
             PlayerPrefs.Save();
             return true;
@@ -37,7 +38,7 @@ namespace MageHero
 
         public static void Delete()
         {
-            foreach (var k in new[] { "Scene", "X", "Y", "Z", "Yaw", "Level", "Kills", "Time" }) PlayerPrefs.DeleteKey(P + k);
+            foreach (var k in new[] { "Scene", "X", "Y", "Z", "Yaw", "Level", "Kills", "Bonus", "Time" }) PlayerPrefs.DeleteKey(P + k);
             PlayerPrefs.Save();
         }
 
@@ -88,7 +89,7 @@ namespace MageHero
                     if (cc != null) cc.enabled = true;
                     var pc = player.GetComponent<PlayerController>(); if (pc != null) pc.ResetMotion();
                     var pl = PlayerLevel.Instance;
-                    if (pl != null) pl.Restore(PlayerPrefs.GetInt(P + "Level", 1), PlayerPrefs.GetInt(P + "Kills", 0));
+                    if (pl != null) pl.Restore(PlayerPrefs.GetInt(P + "Level", 1), PlayerPrefs.GetInt(P + "Kills", 0), PlayerPrefs.GetFloat(P + "Bonus", 0f));
                     var cam = Camera.main != null ? Camera.main.GetComponent<IsoCameraFollow>() : null;
                     if (cam != null) cam.Snap();
                     UIManager.Instance?.ShowMessage("Partida cargada. ¡Sigue tu aventura!", 3f);

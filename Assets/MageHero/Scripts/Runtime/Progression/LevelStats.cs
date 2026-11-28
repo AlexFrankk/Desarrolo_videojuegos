@@ -22,6 +22,26 @@ namespace MageHero
         /// Multiplicador de daño de los hechizos: x1.00, x1.25, x1.50, x1.75, x2.00.
         public static float PlayerDamageMultiplier(int level) => 1f + 0.25f * (Clamp(level) - 1);
 
+        // ----------------------------------------------------------------- Recompensa por enemigo pequeño
+        /// Vida máxima extra por cada enemigo pequeño derrotado (100 → 110 → 120 ...).
+        public const float KillBonusHealth = 10f;
+        /// Tope de vida extra por derrotas según el escenario: Otoño +40, Desierto +60, Primavera +80, Final +100.
+        public static float KillBonusHealthCap(int tier) => 20f + 20f * Mathf.Clamp(tier, 1, 4);
+        /// Curación por derrota (% de la vida máxima): 8 % (enemigo Nv1) → 16 % (Nv5).
+        public static float KillHealPercent(int enemyLevel) => 0.06f + 0.02f * Clamp(enemyLevel);
+        /// Dificultad del escenario actual: 1 Otoño, 2 Desierto, 3 Primavera, 4 el resto (final).
+        public static int ScenarioTier()
+        {
+            var info = Object.FindAnyObjectByType<LevelInfo>();
+            switch (info != null ? info.levelId : "")
+            {
+                case "otono": return 1;
+                case "desierto": return 2;
+                case "primavera": return 3;
+                default: return 4;
+            }
+        }
+
         // ----------------------------------------------------------------- Enemigos
         /// Vida: 60, 81, 102, 123, 144.
         public static float EnemyMaxHealth(int level) => 60f * (1f + 0.35f * (Clamp(level) - 1));

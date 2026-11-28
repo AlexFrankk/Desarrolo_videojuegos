@@ -12,6 +12,8 @@ namespace MageHero
         Material markerMat;
         Color fxColor;
         Vector3 spin;
+        /// Se llama con el punto de impacto al aterrizar (p. ej. el cráter de un meteorito).
+        public event System.Action<Vector3> Landed;
 
         public static ArcProjectile Launch(GameObject visual, Vector3 from, Vector3 to, float flightTime, float arcHeight, float damage, float radius, Color fxColor)
         {
@@ -55,6 +57,7 @@ namespace MageHero
                 if (d < radius * 3f) CameraShake3D.Shake(0.3f, 0.35f);
             }
             if (marker != null) Destroy(marker.gameObject);
+            Landed?.Invoke(target);
             Destroy(gameObject);
         }
 

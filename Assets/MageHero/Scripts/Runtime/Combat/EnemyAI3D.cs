@@ -26,6 +26,10 @@ namespace MageHero
         [Header("Movimiento")]
         public float moveSpeed = 2.3f;
         public float turnSpeed = 6f;
+        [Tooltip("Radio del cuerpo para esquivar obstáculos (0.5 = enemigo pequeño; los dragones usan ~1 m).")]
+        public float bodyRadius = 0.5f;
+        [Tooltip("Altura del 'radar' de obstáculos sobre los pies.")]
+        public float probeHeight = 0.9f;
 
         [Header("Ataque")]
         public float attackRange = 1.7f;
@@ -49,6 +53,11 @@ namespace MageHero
         float nextAttack, calmUntil, phase, lunge, nextAlert;
         int groundMask, obstacleMask;
         Vector3 bodyBasePos;
+        // Anti-atasco: si quiere moverse pero apenas avanza, retrocede y gira un momento para soltarse.
+        Vector3 stuckCheckPos, unstickDir;
+        float stuckCheckTime, unstickUntil;
+        int stuckStrikes;
+        static readonly float[] detours = { 30f, -30f, 60f, -60f, 90f, -90f, 125f, -125f };
 
         void Awake()
         {
@@ -165,25 +174,79 @@ namespace MageHero
 
             Vector3 dir = to.normalized;
             dir += Separation() * 0.8f; dir.y = 0f; dir.Normalize();
-            Vector3 chest = transform.position + Vector3.up * 0.9f;
             float step = moveSpeed * Time.deltaTime;
 
-            // Rodea obstáculos simples (árboles, rocas) probando desvíos laterales.
-            if (obstacleMask != 0 && Physics.SphereCast(chest, 0.5f, dir, out _, 0.8f, obstacleMask, QueryTriggerInteraction.Ignore))
+            // Soltándose de un atasco: sigue la dirección de escape un momento.
+            if (Time.time < unstickUntil) dir = unstickDir;
+            else if (!TryDirection(ref dir))
             {
-                Vector3 left = Quaternion.Euler(0, -60f, 0) * dir, right = Quaternion.Euler(0, 60f, 0) * dir;
-                if (!Physics.SphereCast(chest, 0.5f, right, out _, 0.8f, obstacleMask, QueryTriggerInteraction.Ignore)) dir = right;
-                else if (!Physics.SphereCast(chest, 0.5f, left, out _, 0.8f, obstacleMask, QueryTriggerInteraction.Ignore)) dir = left;
-                else return;
+                StuckTick(true, dir);
+                return;
             }
 
             Vector3 next = transform.position + dir * step;
-            if (Physics.Raycast(next + Vector3.up * 3f, Vector3.down, out RaycastHit hit, 8f, groundMask, QueryTriggerInteraction.Ignore))
-            {
-                if (hit.normal.y < 0.6f) return;   // pendiente demasiado fuerte
-                next.y = hit.point.y;
-            }
+            if (!GroundAt(next, out float y)) { StuckTick(true, dir); return; }
+            next.y = y;
             transform.position = next;
+            StuckTick(false, dir);
+        }
+
+        /// Busca una dirección libre: primero la deseada y luego desvíos crecientes a cada lado.
+        bool TryDirection(ref Vector3 dir)
+        {
+            if (Free(dir)) return true;
+            foreach (float a in detours)
+            {
+                Vector3 d = Quaternion.Euler(0f, a, 0f) * dir;
+                if (Free(d)) { dir = d; return true; }
+            }
+            return false;
+        }
+
+        bool Free(Vector3 dir)
+        {
+            if (obstacleMask != 0)
+            {
+                Vector3 chest = transform.position + Vector3.up * Mathf.Max(probeHeight, bodyRadius + 0.1f);
+                float r = bodyRadius * 0.85f;
+                if (Physics.SphereCast(chest, r, dir, out _, bodyRadius + 0.6f, obstacleMask, QueryTriggerInteraction.Ignore)) return false;
+            }
+            return GroundAt(transform.position + dir * (bodyRadius + 0.4f), out _);
+        }
+
+        bool GroundAt(Vector3 p, out float y)
+        {
+            y = p.y;
+            if (!Physics.Raycast(p + Vector3.up * 3f, Vector3.down, out RaycastHit hit, 8f, groundMask, QueryTriggerInteraction.Ignore)) return true;   // sin suelo detectado: no bloquea (como antes)
+            if (hit.normal.y < 0.6f) return false;   // pendiente demasiado fuerte
+            y = hit.point.y;
+            return true;
+        }
+
+        /// Cada 1.2 s mira cuánto ha avanzado. Si quería moverse y no avanzó, elige una dirección de escape
+        /// (hacia atrás y de lado) durante 0.9 s; tras varios intentos seguidos lo recoloca en un punto libre cercano.
+        void StuckTick(bool blocked, Vector3 wanted)
+        {
+            if (Time.time < stuckCheckTime) return;
+            float moved = Vector3.Distance(new Vector3(transform.position.x, 0f, transform.position.z), new Vector3(stuckCheckPos.x, 0f, stuckCheckPos.z));
+            bool stuck = moved < 0.25f * Mathf.Max(1f, moveSpeed * 0.5f);
+            stuckCheckPos = transform.position;
+            stuckCheckTime = Time.time + 1.2f;
+            if (!stuck) { stuckStrikes = 0; return; }
+            stuckStrikes++;
+            float side = Random.value < 0.5f ? -1f : 1f;
+            unstickDir = (Quaternion.Euler(0f, side * Random.Range(100f, 150f), 0f) * wanted).normalized;
+            unstickUntil = Time.time + 0.9f;
+            if (stuckStrikes >= 3)
+            {
+                stuckStrikes = 0;
+                for (int i = 0; i < 12; i++)
+                {
+                    Vector3 c = transform.position + Quaternion.Euler(0f, i * 30f, 0f) * Vector3.forward * (bodyRadius * 2f + 1f);
+                    if (RuntimeMaterials.Ground(c, out Vector3 g) && (obstacleMask == 0 || !Physics.CheckSphere(g + Vector3.up * (bodyRadius + 0.2f), bodyRadius, obstacleMask, QueryTriggerInteraction.Ignore)))
+                    { transform.position = g; break; }
+                }
+            }
         }
 
         Vector3 Separation()

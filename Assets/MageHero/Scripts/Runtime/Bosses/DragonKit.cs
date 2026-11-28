@@ -10,6 +10,8 @@ namespace MageHero
         public bool ice;        // dispara esquirlas de hielo en vez de bolas de fuego
         public bool crystals;   // cresta de cristales (hielo) en vez de cuernos curvos
         public bool bigHorns;   // cuernos grandes hacia delante y cuerno en la nariz (fuego)
+        public bool angular;    // rostro anguloso de caras grandes: hocico largo y alzado, cejas marcadas,
+                                // dos pares de cuernos hacia atrás, abanico de púas y boca llena de dientes
         public float lava;      // 0..1 grietas de lava brillantes en la piel de la cabeza y el cuello
         public Color lavaColor = new Color(3.2f, 1.05f, 0.22f);
     }
@@ -39,6 +41,8 @@ namespace MageHero
         public readonly List<DragonHeadRig> heads = new List<DragonHeadRig>();
         public readonly List<Transform> tail = new List<Transform>();
         public readonly List<Transform> legs = new List<Transform>();   // traseras I, D y (si hay) delanteras I, D
+        public readonly List<Transform> knees = new List<Transform>();  // rodilla / codo de cada pata (mismo orden)
+        public bool wyvern;
         public readonly List<Material> materials = new List<Material>();
         public float legLength;                                        // del centro del cuerpo al suelo (sin escala)
     }
@@ -59,6 +63,7 @@ namespace MageHero
 
             rig.model = LowPoly.Pivot("Modelo", root, new Vector3(0f, hoverHeight, 0f));
             rig.model.localScale = Vector3.one * s.size;
+            rig.wyvern = s.wyvern;
             int nHeads = Mathf.Max(1, s.heads != null ? s.heads.Length : 1);
 
             BuildTorso(rig, s, skin, nHeads);
@@ -132,6 +137,7 @@ namespace MageHero
 
         static void BuildHead(DragonHeadRig hr, DragonSpec s, DragonHeadSpec hs, Material mat, int seed)
         {
+            if (hs.angular) { BuildAngularHead(hr, s, hs, mat, seed); return; }
             var lp = new LowPoly();
             Color under = Color.Lerp(hs.skin, Color.white, 0.3f);
             // Cráneo y hocico (mandíbula superior)
@@ -203,7 +209,7 @@ namespace MageHero
             // Interior de la boca (brilla un poco: el aliento se ve por dentro)
             var mouthIn = new LowPoly();
             mouthIn.Paint(Color.Lerp(hs.breathGlow, Color.black, 0.55f)).At(new Vector3(0f, -0.1f, 0.5f), Quaternion.identity, new Vector3(0.3f, 0.05f, 0.75f)).Box(Vector3.one);
-            mouthIn.Spawn("Boca", hr.head, RuntimeMaterials.Toon(Color.white), default, false);
+            mouthIn.Spawn("Boca", hr.head, RuntimeMaterials.Toon(Color.Lerp(hs.breathGlow, Color.black, 0.6f)), default, false);
 
             hr.mouth = LowPoly.Pivot("Aliento", hr.head, new Vector3(0f, -0.12f, 1.15f));
         }
@@ -302,29 +308,114 @@ namespace MageHero
         {
             rig.legLength = 1.22f;
             foreach (float x in new[] { -1f, 1f })
-                rig.legs.Add(Leg(rig.model, s, skin, new Vector3(0.55f * x, -0.25f, -0.7f), x, false));
+                Leg(rig, s, skin, new Vector3(0.55f * x, -0.25f, -0.7f), x, false);
             if (!s.wyvern)
                 foreach (float x in new[] { -1f, 1f })
-                    rig.legs.Add(Leg(rig.model, s, skin, new Vector3(0.52f * x, -0.22f, 0.95f), x, true));
+                    Leg(rig, s, skin, new Vector3(0.52f * x, -0.22f, 0.95f), x, true);
         }
 
-        static Transform Leg(Transform model, DragonSpec s, Material skin, Vector3 hip, float side, bool front)
+        /// Pata en dos piezas: muslo (cuelga de la cadera) y espinilla con el pie (cuelga de la rodilla / codo),
+        /// para que doble la articulación al caminar.
+        static void Leg(DragonRig rig, DragonSpec s, Material skin, Vector3 hip, float side, bool front)
         {
-            var leg = LowPoly.Pivot(front ? "PataDelantera" : "PataTrasera", model, hip);
-            var lp = new LowPoly();
+            var leg = LowPoly.Pivot(front ? "PataDelantera" : "PataTrasera", rig.model, hip);
             Vector3[] pts = front
                 ? new[] { new Vector3(0, 0.05f, 0), new Vector3(0, -0.55f, -0.2f), new Vector3(0, -1.0f, 0.05f), new Vector3(0, -1.16f, 0.16f) }
                 : new[] { new Vector3(0, 0.08f, 0), new Vector3(0, -0.5f, 0.38f), new Vector3(0, -0.95f, -0.12f), new Vector3(0, -1.16f, 0.08f) };
             Vector2[] rad = front
                 ? new[] { new Vector2(0.27f, 0.3f), new Vector2(0.17f, 0.18f), new Vector2(0.11f, 0.11f), new Vector2(0.1f, 0.08f) }
                 : new[] { new Vector2(0.31f, 0.38f), new Vector2(0.2f, 0.22f), new Vector2(0.12f, 0.12f), new Vector2(0.1f, 0.08f) };
-            Loft(lp, pts, rad, 6, s.body, Shade(s.body, 0.85f), 120 + (int)side + (front ? 5 : 0));
-            Vector3 foot = pts[pts.Length - 1];
+            int seed = 120 + (int)side + (front ? 5 : 0);
+            Color under = Shade(s.body, 0.85f);
+
+            var thigh = new LowPoly();
+            Vector3 overshoot = pts[1] + (pts[1] - pts[0]).normalized * 0.08f;
+            Loft(thigh, new[] { pts[0], Vector3.Lerp(pts[0], pts[1], 0.5f), overshoot }, new[] { rad[0], Vector2.Lerp(rad[0], rad[1], 0.5f) * 1.04f, rad[1] }, 6, s.body, under, seed);
+            thigh.Spawn("Muslo", leg, skin);
+
+            var knee = LowPoly.Pivot(front ? "Codo" : "Rodilla", leg, pts[1]);
+            var shin = new LowPoly();
+            shin.Paint(Shade(s.body, 0.92f)).At(Vector3.zero, Quaternion.identity, new Vector3(rad[1].x, rad[1].y, rad[1].x) * 1.05f).Rock(1f, seed + 9, 0.1f, 0);
+            shin.Reset();
+            Loft(shin, new[] { Vector3.zero, pts[2] - pts[1], pts[3] - pts[1] }, new[] { rad[1] * 0.95f, rad[2], rad[3] }, 6, s.body, under, seed + 3);
+            Vector3 foot = pts[3] - pts[1];
             for (int k = -1; k <= 1; k++)
-                Spike(lp, foot + new Vector3(k * 0.07f, -0.02f, 0.04f), new Vector3(k * 0.35f, -0.25f, 1f), 0.05f, 0.3f, s.bone, 4);
-            Spike(lp, foot + new Vector3(0, 0, -0.05f), new Vector3(0, -0.2f, -1f), 0.04f, 0.18f, s.bone, 4);
-            lp.Spawn("Pata", leg, skin);
-            return leg;
+                Spike(shin, foot + new Vector3(k * 0.07f, -0.02f, 0.04f), new Vector3(k * 0.35f, -0.25f, 1f), 0.05f, 0.3f, s.bone, 4);
+            Spike(shin, foot + new Vector3(0, 0, -0.05f), new Vector3(0, -0.2f, -1f), 0.04f, 0.18f, s.bone, 4);
+            shin.Spawn("Espinilla", knee, skin);
+
+            rig.legs.Add(leg);
+            rig.knees.Add(knee);
+        }
+
+        // ------------------------------------------------------------------ rostro anguloso (Azhar)
+        /// Cabeza de pocas caras grandes (sección hexagonal con cresta arriba y quilla abajo): cráneo ancho en las
+        /// cejas, hocico largo que sube en la punta con fosas nasales, cejas en cuña que le dan cara de enojo,
+        /// dos pares de cuernos hacia atrás, abanico de púas en las mejillas y una boca grande con dientes finos.
+        static void BuildAngularHead(DragonHeadRig hr, DragonSpec s, DragonHeadSpec hs, Material mat, int seed)
+        {
+            var lp = new LowPoly();
+            Color under = Color.Lerp(hs.skin, s.belly, 0.45f);
+            Loft(lp,
+                new[] { new Vector3(0, 0.04f, -0.22f), new Vector3(0, 0.08f, 0.14f), new Vector3(0, 0.04f, 0.5f), new Vector3(0, 0.0f, 0.85f), new Vector3(0, 0.04f, 1.12f), new Vector3(0, 0.08f, 1.24f) },
+                new[] { new Vector2(0.29f, 0.29f), new Vector2(0.35f, 0.31f), new Vector2(0.25f, 0.2f), new Vector2(0.17f, 0.14f), new Vector2(0.12f, 0.1f), new Vector2(0.05f, 0.05f) },
+                6, hs.skin, under, 40 + seed);
+            // Fosas nasales
+            foreach (float x in new[] { -1f, 1f })
+                lp.Paint(Shade(hs.dark, 0.7f)).At(new Vector3(0.055f * x, 0.11f, 1.12f), Quaternion.Euler(-20f, 15f * x, 0f), new Vector3(0.035f, 0.022f, 0.06f)).Box(Vector3.one);
+            // Cejas en cuña (inclinadas hacia el centro: expresión de enojo)
+            foreach (float x in new[] { -1f, 1f })
+                lp.Paint(Shade(hs.dark, 1.15f)).At(new Vector3(0.15f * x, 0.22f, 0.36f), Quaternion.Euler(-10f, 14f * x, -18f * x), new Vector3(0.13f, 0.045f, 0.3f)).Box(Vector3.one);
+            lp.Reset();
+            // Cresta del hocico: pequeñas placas sobre la nariz
+            for (int k = 0; k < 3; k++) Spike(lp, new Vector3(0, 0.19f - k * 0.02f, 0.62f + k * 0.18f), new Vector3(0, 1f, -0.4f), 0.035f, 0.08f, hs.dark, 4);
+            // Dientes superiores, finos y numerosos
+            for (int i = 0; i < 6; i++)
+                foreach (float x in new[] { -1f, 1f })
+                {
+                    float t = i / 5f;
+                    float z = Mathf.Lerp(0.32f, 1.06f, t);
+                    float halfW = Mathf.Lerp(0.21f, 0.07f, t);
+                    Spike(lp, new Vector3(halfW * x, -0.1f + t * 0.05f, z), Vector3.down, 0.02f, i == 1 ? 0.17f : 0.11f, s.bone, 3);
+                }
+            // Dos pares de cuernos hacia atrás: largos arriba, cortos abajo
+            foreach (float x in new[] { -1f, 1f })
+            {
+                Horn(lp, new[] { new Vector3(0.15f * x, 0.24f, 0.02f), new Vector3(0.25f * x, 0.4f, -0.34f), new Vector3(0.3f * x, 0.44f, -0.74f), new Vector3(0.27f * x, 0.37f, -1.06f) }, 0.08f, hs.dark, hs.horn);
+                Horn(lp, new[] { new Vector3(0.24f * x, 0.07f, -0.06f), new Vector3(0.36f * x, 0.11f, -0.3f), new Vector3(0.41f * x, 0.08f, -0.54f) }, 0.055f, hs.dark, hs.horn);
+                // Abanico de púas en la mejilla
+                for (int k = 0; k < 3; k++)
+                    Spike(lp, new Vector3(0.27f * x, -0.05f - k * 0.04f, 0.06f - k * 0.06f), new Vector3(x, 0.1f - k * 0.3f, -0.7f), 0.04f, 0.3f - k * 0.05f, hs.horn, 3);
+            }
+            // Púas de la nuca
+            for (int k = 0; k < 3; k++) Spike(lp, new Vector3(0, 0.3f - k * 0.03f, 0.05f - k * 0.16f), new Vector3(0, 1f, -0.7f), 0.05f, 0.2f + k * 0.03f, s.spike, 4);
+            lp.Spawn("Craneo", hr.head, mat);
+
+            // Ojos brillantes metidos bajo la ceja
+            var eyes = new LowPoly();
+            foreach (float x in new[] { -1f, 1f })
+                eyes.Paint(hs.eye).At(new Vector3(0.22f * x, 0.13f, 0.4f), Quaternion.Euler(0f, 24f * x, 14f * x), new Vector3(0.05f, 0.05f, 0.14f)).Box(Vector3.one);
+            eyes.Spawn("Ojos", hr.head, RuntimeMaterials.Glow(hs.eye), default, false);
+
+            // Mandíbula inferior grande (se abre mucho al rugir)
+            hr.jaw = LowPoly.Pivot("Mandibula", hr.head, new Vector3(0f, -0.12f, 0.04f));
+            var jaw = new LowPoly();
+            Loft(jaw, new[] { new Vector3(0, -0.03f, -0.12f), new Vector3(0, -0.05f, 0.45f), new Vector3(0, -0.03f, 0.85f), new Vector3(0, 0f, 1.03f) },
+                new[] { new Vector2(0.25f, 0.1f), new Vector2(0.19f, 0.09f), new Vector2(0.12f, 0.07f), new Vector2(0.06f, 0.05f) }, 6, under, Shade(under, 0.9f), 60 + seed);
+            for (int i = 0; i < 5; i++)
+                foreach (float x in new[] { -1f, 1f })
+                {
+                    float t = i / 4f;
+                    Spike(jaw, new Vector3(Mathf.Lerp(0.17f, 0.06f, t) * x, 0.03f, Mathf.Lerp(0.36f, 0.98f, t)), Vector3.up, 0.018f, i == 0 ? 0.14f : 0.09f, s.bone, 3);
+                }
+            foreach (float x in new[] { -1f, 1f }) Spike(jaw, new Vector3(0.16f * x, -0.09f, 0.05f), new Vector3(0.5f * x, -0.6f, -0.7f), 0.035f, 0.2f, s.spike, 3);
+            jaw.Spawn("Quijada", hr.jaw, mat);
+
+            var mouthIn = new LowPoly();
+            mouthIn.Paint(Color.Lerp(hs.breathGlow, Color.black, 0.55f)).At(new Vector3(0f, -0.1f, 0.55f), Quaternion.identity, new Vector3(0.3f, 0.05f, 0.85f)).Box(Vector3.one);
+            mouthIn.Spawn("Boca", hr.head, RuntimeMaterials.Toon(Color.Lerp(hs.breathGlow, Color.black, 0.6f)), default, false);
+
+            hr.mouth = LowPoly.Pivot("Aliento", hr.head, new Vector3(0f, -0.08f, 1.2f));
         }
 
         // ------------------------------------------------------------------ mallas

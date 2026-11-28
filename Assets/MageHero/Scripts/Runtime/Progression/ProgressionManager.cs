@@ -143,6 +143,9 @@ namespace MageHero
         {
             if (hs == null || hs.team != Team.Enemy) return;
             Kills++;
+            var el = hs.GetComponent<EnemyLevel>();
+            bool isBoss = hs.GetComponent<FinalBoss>() != null || (el != null && el.isBoss);
+            if (!isBoss) player.RewardKill(el != null ? el.Level : 1);
             player.RegisterKill();
             TryDropTome(hs);
             HitFX.Explosion(hs.transform.position + Vector3.up * 1f, hs.GetComponent<FinalBoss>() != null ? 2.2f : 1.1f, new Color(0.7f, 0.3f, 1f));

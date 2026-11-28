@@ -19,6 +19,8 @@ namespace MageHero
         /// Enemigos derrotados desde la última subida por combate (0..3).
         public int KillProgress { get; private set; }
         public bool IsMax => Level >= LevelStats.MaxLevel;
+        /// Vida máxima extra ganada derrotando enemigos pequeños (+10 cada uno, con tope según el escenario).
+        public float BonusHealth { get; private set; }
 
         public event Action<int> LeveledUp;     // nuevo nivel
         public event Action Changed;
@@ -44,11 +46,32 @@ namespace MageHero
             else Changed?.Invoke();
         }
 
+        /// Recompensa por derrotar a un enemigo pequeño (poliedros, números, magos oscuros): cura un % de la vida
+        /// y sube la vida máxima de 10 en 10 (110, 120, ...) hasta el tope que marca la dificultad del escenario.
+        public void RewardKill(int enemyLevel)
+        {
+            float cap = LevelStats.KillBonusHealthCap(LevelStats.ScenarioTier());
+            float gained = 0f;
+            if (BonusHealth < cap)
+            {
+                gained = Mathf.Min(LevelStats.KillBonusHealth, cap - BonusHealth);
+                BonusHealth += gained;
+                ApplyStats(refill: false);
+            }
+            float heal = health.maxHealth * LevelStats.KillHealPercent(enemyLevel);
+            health.Heal(heal + gained);                         // la vida nueva llega llena
+            Changed?.Invoke();
+            HitFX.Spark(transform.position + Vector3.up * 1.2f, new Color(0.4f, 1f, 0.5f), 1.2f);
+            string msg = gained > 0f ? $"+{heal:0} vida  ·  Vida máxima {health.maxHealth:0}" : $"+{heal:0} vida";
+            UIManager.Instance?.ShowMessage(msg, 1.6f);
+        }
+
         /// Partida guardada: vuelve al nivel y al progreso de victorias que tenía el mago (con la vida llena).
-        public void Restore(int level, int killProgress)
+        public void Restore(int level, int killProgress, float bonusHealth = 0f)
         {
             Level = LevelStats.Clamp(level);
             KillProgress = Mathf.Max(0, killProgress);
+            BonusHealth = Mathf.Max(0f, bonusHealth);
             ApplyStats(refill: true);
             Changed?.Invoke();
         }
@@ -69,7 +92,7 @@ namespace MageHero
         void ApplyStats(bool refill)
         {
             float ratio = health.Normalized;
-            health.SetMaxHealth(LevelStats.PlayerMaxHealth(Level), refill);
+            health.SetMaxHealth(LevelStats.PlayerMaxHealth(Level) + BonusHealth, refill);
             if (!refill) health.Heal(Mathf.Max(0f, ratio * health.maxHealth - health.Current));   // conserva el % de vida
         }
     }
